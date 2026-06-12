@@ -632,7 +632,13 @@ class QuantDeskAgent:
             edge = None
             expected_value = None
             expected_value_percent = None
-            kelly = {"raw_fraction": 0.0, "cap_fraction": round(intake.max_kelly_fraction, 6), "capped_fraction": 0.0}
+            kelly = {
+                "raw_fraction": 0.0,
+                "full_kelly": 0.0,
+                "fractional_kelly": 0.0,
+                "cap_fraction": round(intake.max_kelly_fraction, 6),
+                "capped_fraction": 0.0,
+            }
         else:
             edge = calculate_expected_value(fair, intake.current_market_price)
             expected_value = edge
@@ -766,6 +772,158 @@ class QuantDeskAgent:
             "bull_case": {"probability": None, "notes": ""},
             "base_case": {"probability": intake.fair_probability_base, "notes": ""},
             "bear_case": {"probability": None, "notes": ""},
+        }
+
+    def _settlement_source_summary(self, resolution: dict[str, Any]) -> str:
+        sources = resolution.get("settlement_sources") or []
+        return ", ".join(sources) if sources else "UNSPECIFIED"
+
+    def _platform_risk_score(self, intake: MarketIntake, resolution: dict[str, Any]) -> int:
+        platform = intake.platform.lower()
+        known_platforms = {"polymarket", "kalshi", "predictit", "manifold"}
+        score = 20 if platform in known_platforms else 35
+        if not platform:
+            score += 20
+        if "oracle" in " ".join(resolution.get("settlement_sources") or []):
+            score += 15
+        if resolution.get("risk_level") == "HIGH":
+            score += 25
+        return int(clamp(score, 0, 100))
+
+    def _resolution_summary(self, resolution: dict[str, Any]) -> str:
+        if resolution["status"] == "missing":
+            return "Resolution criteria are missing."
+        sources = self._settlement_source_summary(resolution)
+        dates = ", ".join(resolution.get("detected_dates") or []) or "no explicit date detected"
+        flags = ", ".join(resolution.get("ambiguity_flags") or []) or "no parser flags"
+        return f"Supplied criteria parsed with settlement source(s): {sources}; date(s): {dates}; flags: {flags}."
+
+    def _information_edge_label(self, score: int) -> str:
+        if score >= 75:
+            return "HIGH"
+        if score >= 50:
+            return "MODERATE"
+        if score >= 30:
+            return "LOW"
+        return "NONE"
+
+    def _missing_data(self, intake: MarketIntake, validation_errors: list[str]) -> list[str]:
+        missing = list(validation_errors)
+        if not intake.evidence_sources:
+            missing.append("evidence_sources_missing")
+        if not any(source.strength == "PRIMARY" for source in intake.evidence_sources):
+            missing.append("primary_source_missing")
+        if not intake.evidence_for:
+            missing.append("evidence_for_not_separated")
+        if not intake.evidence_against:
+            missing.append("evidence_against_not_separated")
+        if intake.bid is None or intake.ask is None:
+            missing.append("bid_ask_missing")
+        if not intake.liquidity:
+            missing.append("liquidity_detail_missing")
+        if not intake.volume:
+            missing.append("volume_missing")
+        return list(dict.fromkeys(missing))
+
+    def _staleness_warning(self, intake: MarketIntake) -> str:
+        if not intake.evidence_sources:
+            return "no_evidence_sources_to_timestamp"
+        if not any(source.timestamp for source in intake.evidence_sources):
+            return "source_timestamps_missing"
+        return "source_timestamps_present_not_independently_verified"
+
+    def _narrative_distortion_score(self, intake: MarketIntake) -> int:
+        text = " ".join([intake.source_notes, *intake.evidence_for, *intake.evidence_against]).lower()
+        score = 10
+        if any(token in text for token in ["rumor", "viral", "social media", "screenshot", "unconfirmed"]):
+            score += 35
+        if any(token in text for token in ["narrative", "hype", "panic", "consensus"]):
+            score += 20
+        if intake.evidence_sources and all(source.strength == "WEAK" for source in intake.evidence_sources):
+            score += 20
+        if not intake.evidence_against:
+            score += 10
+        return int(clamp(score, 0, 100))
+
+    def _probability_rationale(self, intake: MarketIntake, metrics: dict[str, Any]) -> str:
+        if intake.fair_probability_base is None:
+            return "No supported fair_probability_base was supplied; EV scoring cannot proceed."
+        range_note = "without low/high bounds"
+        if intake.fair_probability_low is not None and intake.fair_probability_high is not None:
+            range_note = (
+                f"with range {intake.fair_probability_low:.4f}-"
+                f"{intake.fair_probability_high:.4f}"
+            )
+        return (
+            f"Uses the supplied fair_probability_base={intake.fair_probability_base:.4f} {range_note}. "
+            "The engine validates price, EV, risk, and sizing but does not invent outside evidence."
+        )
+
+    def _primary_failure_mode(
+        self,
+        intake: MarketIntake,
+        metrics: dict[str, Any],
+        resolution: dict[str, Any],
+        validation_errors: list[str],
+    ) -> str:
+        if validation_errors:
+            return "market_intake_incomplete"
+        if metrics.get("hard_rule_failures"):
+            return metrics["hard_rule_failures"][0]
+        if resolution["risk_level"] != "LOW":
+            return "resolution_or_settlement_assumption_breaks"
+        edge = metrics.get("edge")
+        if edge is None:
+            return "fair_probability_not_supported"
+        if edge <= 0:
+            return "market_price_at_or_above_supplied_fair_value"
+        return "supplied_fair_probability_is_overstated_or_new_contrary_evidence_arrives"
+
+    def _opportunity_cost_score(
+        self,
+        edge: float | None,
+        confidence_score: int,
+        liquidity_score: int,
+        risk_score: int,
+        correlation_risk_score: int,
+    ) -> int:
+        if edge is None or edge <= 0:
+            return 90
+        score = 55
+        score -= min(edge * 250, 35)
+        score -= confidence_score * 0.15
+        score -= liquidity_score * 0.10
+        score += risk_score * 0.25
+        score += correlation_risk_score * 0.15
+        return int(clamp(round(score), 0, 100))
+
+    def _capital_rank(self, edge: float | None, edge_quality_score: int, opportunity_cost_score: int, risk_score: int) -> str:
+        if edge is None or edge <= 0:
+            return "NO_ALLOCATION"
+        if edge_quality_score >= 70 and opportunity_cost_score <= 35 and risk_score < 50:
+            return "A"
+        if edge_quality_score >= 50 and opportunity_cost_score <= 55 and risk_score < 65:
+            return "B"
+        if edge_quality_score >= 30:
+            return "C"
+        return "WATCHLIST_ONLY"
+
+    def _portfolio_impact(
+        self,
+        intake: MarketIntake,
+        edge: float | None,
+        capped_kelly: float,
+        correlation_risk_score: int,
+    ) -> dict[str, Any]:
+        notional = round(intake.bankroll * capped_kelly, 6) if intake.bankroll > 0 else None
+        return {
+            "bankroll": intake.bankroll,
+            "risk_fraction": round(capped_kelly, 6),
+            "estimated_notional_at_risk": notional,
+            "edge_contribution": round_or_none(edge),
+            "correlation_risk_score": correlation_risk_score,
+            "existing_exposure": intake.existing_exposure,
+            "summary": "Portfolio impact is estimated from supplied bankroll, capped Kelly, and declared exposure only.",
         }
 
     def _hard_rule_failures(
