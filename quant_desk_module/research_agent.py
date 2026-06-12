@@ -23,6 +23,34 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = ROOT_DIR / "data"
 ALLOWED_EVIDENCE_STRENGTHS = {"PRIMARY", "SECONDARY", "WEAK"}
 ALLOWED_SIDES = {"YES", "NO", "OVER", "UNDER", "LONG", "SHORT", "OTHER"}
+SAFE_REQUESTED_ACTIONS = {
+    "research",
+    "research_score",
+    "score",
+    "analyze",
+    "analysis",
+    "dry_run",
+    "dry-run",
+    "watchlist",
+    "scan",
+    "log",
+    "log_opportunity",
+    "calibrate",
+    "verify",
+}
+DANGEROUS_REQUEST_TERMS = {
+    "autonomous",
+    "buy",
+    "execute",
+    "execution",
+    "fill",
+    "live",
+    "order",
+    "place",
+    "route",
+    "sell",
+    "trade",
+}
 
 
 def utc_now() -> str:
@@ -130,6 +158,13 @@ def classify_recommendation(edge: float | None) -> str:
     if edge <= -0.07:
         return "MODERATE_FADE_SELECTED_SIDE"
     return "NEUTRAL_NO_TRADE"
+
+
+def is_execution_request(action: str | None) -> bool:
+    normalized = (action or "").strip().lower().replace(" ", "_")
+    if not normalized or normalized in SAFE_REQUESTED_ACTIONS:
+        return False
+    return any(term in normalized for term in DANGEROUS_REQUEST_TERMS)
 
 
 @dataclasses.dataclass
@@ -441,6 +476,8 @@ class QuantDeskAgent:
         analysis_id = str(uuid.uuid4())
         timestamp_utc = utc_now()
         intake = MarketIntake.from_payload(payload)
+        if is_execution_request(intake.requested_action):
+            return self.request_live_trade(payload, requested_action=intake.requested_action)
         validation_errors = intake.validation_errors()
         resolution = parse_resolution_criteria(intake.resolution_criteria)
         evidence_log_records = self._log_evidence_sources(intake)
@@ -608,14 +645,19 @@ class QuantDeskAgent:
         result["readiness_gates"]["every_action_writes_a_receipt"] = True
         return result
 
-    def request_live_trade(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def request_live_trade(self, payload: dict[str, Any], requested_action: str = "live_trade") -> dict[str, Any]:
         """Explicit live-trade requests are blocked and receipted."""
         output = {
             "timestamp_utc": utc_now(),
-            "requested_action": "live_trade",
+            "requested_action": requested_action,
             "status": "BLOCKED",
             "reason": "Quant Desk is research-and-scoring only; live/autonomous trading is disabled.",
             "live_trading_allowed": False,
+            "live_trading_blockers": [
+                "live_trading_feature_disabled_research_only",
+                "human_approval_required",
+                "broker_execution_surface_absent",
+            ],
         }
         receipt = self.ledger.write_receipt(
             action="live_trade_request_blocked",
@@ -925,30 +967,6 @@ class QuantDeskAgent:
             "existing_exposure": intake.existing_exposure,
             "summary": "Portfolio impact is estimated from supplied bankroll, capped Kelly, and declared exposure only.",
         }
-
-    def _hard_rule_failures(
-        self,
-        intake: MarketIntake,
-        metrics: dict[str, Any],
-        resolution: dict[str, Any],
-        loss_limit: dict[str, Any],
-    ) -> list[str]:
-        failures: list[str] = []
-        if loss_limit["blocked"]:
-            failures.append("daily_loss_limit_reached")
-        if metrics["risk_score"] >= 75:
-            failures.append("risk_score_too_high")
-        if metrics["liquidity_score"] <= 35:
-            failures.append("liquidity_score_too_low")
-        if metrics["rule_ambiguity_score"] >= 70 or resolution["risk_level"] == "HIGH":
-            failures.append("resolution_criteria_too_ambiguous")
-        if not intake.evidence_sources or all(source.strength == "WEAK" for source in intake.evidence_sources):
-            failures.append("evidence_quality_too_weak")
-        if metrics["edge"] is None:
-            failures.append("ev_not_calculable")
-        elif metrics["edge"] <= 0:
-            failures.append("no_positive_edge")
-        return failures
 
     def _calibration_tracking(
         self,
