@@ -1,4 +1,6 @@
-# Quant Desk Module
+# quantdesk
+
+Institutional forecasting, intelligence, calibration, risk management, and capital allocation platform for probabilistic decision making.
 
 Quant Desk is a research-and-scoring module for identifying mispriced prediction markets, estimating fair probability, calculating expected value, and ranking dry-run opportunities.
 
