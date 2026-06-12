@@ -1,0 +1,37 @@
+{
+  "name": "quant_desk",
+  "version": "0.1.0",
+  "description": "Research-first prediction-market quant module for intake, resolution parsing, evidence logging, EV scoring, capped Kelly sizing, dry-runs, approvals, loss limits, and receipts.",
+  "entry_prompt": "quant_desk_module/prompts/quant_desk_institutional_agent.md",
+  "live_trading_enabled": false,
+  "default_command": "python scripts/run_research.py examples/example_market.json",
+  "outputs": [
+    "market",
+    "platform",
+    "side",
+    "resolution_parse",
+    "evidence_log",
+    "implied_probability",
+    "fair_probability_low",
+    "fair_probability_base",
+    "fair_probability_high",
+    "expected_value",
+    "kelly_capped_fraction",
+    "dry_run_result",
+    "recommendation",
+    "position_size",
+    "risk_score",
+    "authority_status",
+    "final_decision",
+    "action_receipt_hash"
+  ],
+  "tags": [
+    "prediction-markets",
+    "quant",
+    "polymarket",
+    "expected-value",
+    "market-research",
+    "dry-run",
+    "receipts"
+  ]
+}

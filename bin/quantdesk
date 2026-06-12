@@ -1,0 +1,55 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+MODULE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+echo
+echo "=============================="
+echo "      QUANT DESK v1.0"
+echo "=============================="
+echo
+
+echo "1) Analyze Market"
+echo "2) Log Opportunity"
+echo "3) View Portfolio"
+echo "4) View Receipts"
+echo "5) Backtest"
+echo "6) Calibration Report"
+echo "7) Scan Markets"
+echo
+
+read -p "Select Option: " choice
+
+case $choice in
+
+1)
+    nano "$MODULE_ROOT/input/current_market.md"
+    ;;
+
+2)
+    python "$MODULE_ROOT/scripts/log_trade.py"
+    ;;
+
+3)
+    column -s, -t "$MODULE_ROOT/data/portfolio.csv"
+    ;;
+
+4)
+    ls -lah "$MODULE_ROOT/receipts/"
+    ;;
+
+5)
+    python "$MODULE_ROOT/scripts/backtest.py"
+    ;;
+
+6)
+    python "$MODULE_ROOT/scripts/calibration.py"
+    ;;
+
+7)
+    python "$MODULE_ROOT/scripts/scanner.py"
+    ;;
+
+*)
+    echo "Invalid Selection"
+    ;;
+esac

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+
+.env
+.env.*
+.cache/
+.quant_desk_verify/
+
+outputs/
+receipts/
+data/*.jsonl
+data/opportunities.csv
+data/opportunities/*.csv
+
+*.log

@@ -1,0 +1,30 @@
+{
+  "platform": "Polymarket",
+  "market": "Will Event X happen by Dec 31, 2026?",
+  "side": "YES",
+  "current_market_price": 0.42,
+  "bid": 0.41,
+  "ask": 0.43,
+  "liquidity": "moderate depth",
+  "time_horizon": "6 months",
+  "resolution_criteria": "Resolves YES if the official Polymarket resolution source confirms Event X by Dec 31, 2026.",
+  "source_notes": "Replace this with real market data, evidence, liquidity, source timestamps, and platform rule notes.",
+  "fair_probability_low": 0.48,
+  "fair_probability_base": 0.55,
+  "fair_probability_high": 0.61,
+  "bankroll": 1000,
+  "risk_controls": {
+    "max_kelly_fraction": 0.03,
+    "daily_realized_pnl": 0,
+    "max_daily_loss": 100
+  },
+  "evidence_sources": [
+    {
+      "source": "Official resolution source placeholder",
+      "strength": "PRIMARY",
+      "timestamp": "2026-06-11T12:00:00Z",
+      "notes": "Replace with the actual official source before using this analysis."
+    }
+  ],
+  "dry_run": true
+}

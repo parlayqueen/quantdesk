@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quant Desk Institutional Analysis",
+  "type": "object",
+  "required": [
+    "analysis_id",
+    "timestamp_utc",
+    "market",
+    "platform",
+    "side",
+    "current_market_price",
+    "implied_probability",
+    "fair_probability_base",
+    "edge",
+    "expected_value",
+    "risk_score",
+    "recommendation",
+    "position_size",
+    "authority_status",
+    "final_decision",
+    "live_trading_allowed",
+    "action_receipt_hash"
+  ],
+  "properties": {
+    "analysis_id": { "type": "string" },
+    "timestamp_utc": { "type": "string" },
+    "market": { "type": "string" },
+    "platform": { "type": "string" },
+    "side": {
+      "type": "string",
+      "enum": ["YES", "NO", "OVER", "UNDER", "LONG", "SHORT", "OTHER"]
+    },
+    "current_market_price": { "type": "number", "minimum": 0, "maximum": 1 },
+    "bid": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "ask": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "spread": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "mid_price": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "liquidity": { "type": "string" },
+    "time_horizon": { "type": "string" },
+    "resolution_criteria": { "type": "string" },
+    "resolution": { "type": "object" },
+    "validation_errors": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "implied_probability": { "type": "number", "minimum": 0, "maximum": 1 },
+    "fair_probability_low": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "fair_probability_base": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "fair_probability_high": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "edge": { "type": ["number", "null"] },
+    "expected_value": { "type": ["number", "null"] },
+    "expected_value_percent": { "type": ["number", "null"] },
+    "confidence_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "information_advantage_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "liquidity_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "risk_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "edge_quality_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "rule_ambiguity_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "correlation_risk_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "execution_risk_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "spread_cost_score": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+    "kelly": {
+      "type": "object",
+      "required": ["raw_fraction", "cap_fraction", "capped_fraction"],
+      "properties": {
+        "raw_fraction": { "type": "number" },
+        "cap_fraction": { "type": "number" },
+        "capped_fraction": { "type": "number" }
+      }
+    },
+    "risk_controls": { "type": "object" },
+    "recommendation": {
+      "type": "string",
+      "enum": [
+        "STRONG_BUY_SELECTED_SIDE",
+        "MODERATE_BUY_SELECTED_SIDE",
+        "STRONG_FADE_SELECTED_SIDE",
+        "MODERATE_FADE_SELECTED_SIDE",
+        "NEUTRAL_NO_TRADE",
+        "NO_TRADE"
+      ]
+    },
+    "position_size": {
+      "type": "string",
+      "enum": ["NONE", "SMALL", "MEDIUM", "LARGE"]
+    },
+    "authority_status": {
+      "type": "string",
+      "enum": ["APPROVED", "NEEDS_HUMAN_APPROVAL", "BLOCKED"]
+    },
+    "authority_reason": { "type": "string" },
+    "final_decision": {
+      "type": "string",
+      "enum": ["TRADE", "NO_TRADE", "WATCHLIST", "HUMAN_APPROVAL_REQUIRED", "INCOMPLETE_ANALYSIS"]
+    },
+    "evidence_sources": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "evidence_for": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "evidence_against": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "unknown_factors": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "source_quality": { "type": "object" },
+    "market_inefficiencies": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "correlated_markets": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "arbitrage_notes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "key_risks": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "view_change_triggers": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "final_thesis": { "type": "string" },
+    "dry_run": { "type": "boolean" },
+    "live_trading_allowed": { "const": false },
+    "live_trading_blockers": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "human_approval": { "type": "object" },
+    "readiness_gates": { "type": "object" },
+    "action_receipts": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "action_receipt_hash": { "type": "string" }
+  }
+}

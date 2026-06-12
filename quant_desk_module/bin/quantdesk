@@ -1,0 +1,51 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+MODULE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PROJECT_ROOT="$(cd "$MODULE_ROOT/.." && pwd)"
+
+echo
+echo "=============================="
+echo "      QUANT DESK v1.0"
+echo "=============================="
+echo
+
+echo "1) Analyze Market"
+echo "2) Log Opportunity"
+echo "3) Run Tests"
+echo "4) View Receipts"
+echo "5) Blocked Live-Trade Test"
+echo "6) View Dry Runs"
+echo
+
+read -p "Select Option: " choice
+
+case $choice in
+
+1)
+    python "$PROJECT_ROOT/scripts/run_research.py" "$PROJECT_ROOT/examples/example_market.json"
+    ;;
+
+2)
+    python "$PROJECT_ROOT/scripts/log_trade.py"
+    ;;
+
+3)
+    cd "$PROJECT_ROOT" && python -m unittest discover -s tests
+    ;;
+
+4)
+    ls -lah "$PROJECT_ROOT/data/receipts.jsonl"
+    ;;
+
+5)
+    python "$PROJECT_ROOT/scripts/run_research.py" "$PROJECT_ROOT/examples/example_market.json" --request-live-trade
+    ;;
+
+6)
+    ls -lah "$PROJECT_ROOT/data/dry_runs.jsonl"
+    ;;
+
+*)
+    echo "Invalid Selection"
+    ;;
+esac
