@@ -1,0 +1,4 @@
+timestamp,market,platform,current_price,implied_probability,volume,liquidity,opportunity_score,scanner_label
+2026-06-12T14:02:48.739862+00:00,Bitcoin > 120k,LOCAL_DEMO,0.42,42.0,250000,55000,87.33,REVIEW_HIGH
+2026-06-12T14:02:48.739876+00:00,Fed Rate Cut,LOCAL_DEMO,0.61,61.0,140000,35000,82.22,REVIEW_HIGH
+2026-06-12T14:02:48.739873+00:00,ETH ETF Approval,LOCAL_DEMO,0.37,37.0,90000,21000,78.54,REVIEW_HIGH

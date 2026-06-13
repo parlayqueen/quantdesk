@@ -4,17 +4,20 @@ MODULE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo
 echo "=============================="
-echo "      QUANT DESK v1.0"
+echo "      QUANT DESK v4.0"
 echo "=============================="
 echo
 
 echo "1) Analyze Market"
 echo "2) Log Opportunity"
-echo "3) View Portfolio"
-echo "4) View Receipts"
-echo "5) Backtest"
-echo "6) Calibration Report"
+echo "3) Run Tests"
+echo "4) Verify Receipts"
+echo "5) Blocked Live-Trade Test"
+echo "6) Calibration Summary"
 echo "7) Scan Markets"
+echo "8) Build Review Queue"
+echo "9) Validate Latest Analysis"
+echo "10) Audit Latest Analysis"
 echo
 
 read -p "Select Option: " choice
@@ -22,7 +25,7 @@ read -p "Select Option: " choice
 case $choice in
 
 1)
-    nano "$MODULE_ROOT/input/current_market.md"
+    python "$MODULE_ROOT/scripts/run_research.py" "$MODULE_ROOT/examples/example_market.json" --out "$MODULE_ROOT/outputs/latest_research.json"
     ;;
 
 2)
@@ -30,23 +33,39 @@ case $choice in
     ;;
 
 3)
-    column -s, -t "$MODULE_ROOT/data/portfolio.csv"
+    cd "$MODULE_ROOT" && python -m unittest discover -s tests
     ;;
 
 4)
-    ls -lah "$MODULE_ROOT/receipts/"
+    python "$MODULE_ROOT/scripts/verify_receipts.py"
     ;;
 
 5)
-    python "$MODULE_ROOT/scripts/backtest.py"
+    python "$MODULE_ROOT/scripts/run_research.py" "$MODULE_ROOT/examples/example_market.json" --request-live-trade
     ;;
 
 6)
-    python "$MODULE_ROOT/scripts/calibration.py"
+    python - <<'PY'
+from quant_desk_module.calibration import summarize_calibration
+import json
+print(json.dumps(summarize_calibration(), indent=2, sort_keys=True))
+PY
     ;;
 
 7)
     python "$MODULE_ROOT/scripts/scanner.py"
+    ;;
+
+8)
+    python "$MODULE_ROOT/scripts/dispatch.py"
+    ;;
+
+9)
+    python "$MODULE_ROOT/scripts/validate_analysis.py" "$MODULE_ROOT/outputs/latest_research.json"
+    ;;
+
+10)
+    python "$MODULE_ROOT/scripts/audit_analysis.py" "$MODULE_ROOT/outputs/latest_research.json"
     ;;
 
 *)

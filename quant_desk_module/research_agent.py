@@ -8,6 +8,7 @@ and receipts. Live/autonomous trading is blocked by design.
 from __future__ import annotations
 
 import argparse
+import csv
 import dataclasses
 import datetime as dt
 import hashlib
@@ -23,6 +24,20 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = ROOT_DIR / "data"
 ALLOWED_EVIDENCE_STRENGTHS = {"PRIMARY", "SECONDARY", "WEAK"}
 ALLOWED_SIDES = {"YES", "NO", "OVER", "UNDER", "LONG", "SHORT", "OTHER"}
+DECISION_RECEIPT_FIELDS = [
+    "receipt_id",
+    "timestamp",
+    "market",
+    "side",
+    "price",
+    "fair_probability",
+    "edge",
+    "ev",
+    "risk_score",
+    "authority_status",
+    "decision",
+    "ledger_receipt_hash",
+]
 SAFE_REQUESTED_ACTIONS = {
     "research",
     "research_score",
@@ -569,6 +584,7 @@ class QuantDeskAgent:
             "opportunity_cost_score": metrics["opportunity_cost_score"],
             "capital_rank": metrics["capital_rank"],
             "portfolio_impact": metrics["portfolio_impact"],
+            "hard_rule_failures": hard_rule_failures,
             "kelly": metrics["kelly"],
             "risk_controls": {
                 "bankroll": intake.bankroll,
@@ -643,6 +659,7 @@ class QuantDeskAgent:
         result["authority_receipt_report"]["receipt"]["ledger_receipt_hash"] = research_receipt["receipt_hash"]
         result["execution_lanes"][4]["report"]["receipt"]["ledger_receipt_hash"] = research_receipt["receipt_hash"]
         result["readiness_gates"]["every_action_writes_a_receipt"] = True
+        self._append_decision_receipt_csv(result["receipt"])
         return result
 
     def request_live_trade(self, payload: dict[str, Any], requested_action: str = "live_trade") -> dict[str, Any]:
@@ -874,19 +891,6 @@ class QuantDeskAgent:
             return "source_timestamps_missing"
         return "source_timestamps_present_not_independently_verified"
 
-    def _narrative_distortion_score(self, intake: MarketIntake) -> int:
-        text = " ".join([intake.source_notes, *intake.evidence_for, *intake.evidence_against]).lower()
-        score = 10
-        if any(token in text for token in ["rumor", "viral", "social media", "screenshot", "unconfirmed"]):
-            score += 35
-        if any(token in text for token in ["narrative", "hype", "panic", "consensus"]):
-            score += 20
-        if intake.evidence_sources and all(source.strength == "WEAK" for source in intake.evidence_sources):
-            score += 20
-        if not intake.evidence_against:
-            score += 10
-        return int(clamp(score, 0, 100))
-
     def _probability_rationale(self, intake: MarketIntake, metrics: dict[str, Any]) -> str:
         if intake.fair_probability_base is None:
             return "No supported fair_probability_base was supplied; EV scoring cannot proceed."
@@ -921,187 +925,49 @@ class QuantDeskAgent:
             return "market_price_at_or_above_supplied_fair_value"
         return "supplied_fair_probability_is_overstated_or_new_contrary_evidence_arrives"
 
-    def _opportunity_cost_score(
-        self,
-        edge: float | None,
-        confidence_score: int,
-        liquidity_score: int,
-        risk_score: int,
-        correlation_risk_score: int,
-    ) -> int:
-        if edge is None or edge <= 0:
-            return 90
-        score = 55
-        score -= min(edge * 250, 35)
-        score -= confidence_score * 0.15
-        score -= liquidity_score * 0.10
-        score += risk_score * 0.25
-        score += correlation_risk_score * 0.15
-        return int(clamp(round(score), 0, 100))
-
-    def _capital_rank(self, edge: float | None, edge_quality_score: int, opportunity_cost_score: int, risk_score: int) -> str:
-        if edge is None or edge <= 0:
-            return "NO_ALLOCATION"
-        if edge_quality_score >= 70 and opportunity_cost_score <= 35 and risk_score < 50:
-            return "A"
-        if edge_quality_score >= 50 and opportunity_cost_score <= 55 and risk_score < 65:
-            return "B"
-        if edge_quality_score >= 30:
-            return "C"
-        return "WATCHLIST_ONLY"
-
-    def _portfolio_impact(
-        self,
-        intake: MarketIntake,
-        edge: float | None,
-        capped_kelly: float,
-        correlation_risk_score: int,
-    ) -> dict[str, Any]:
-        notional = round(intake.bankroll * capped_kelly, 6) if intake.bankroll > 0 else None
-        return {
-            "bankroll": intake.bankroll,
-            "risk_fraction": round(capped_kelly, 6),
-            "estimated_notional_at_risk": notional,
-            "edge_contribution": round_or_none(edge),
-            "correlation_risk_score": correlation_risk_score,
-            "existing_exposure": intake.existing_exposure,
-            "summary": "Portfolio impact is estimated from supplied bankroll, capped Kelly, and declared exposure only.",
+    def _append_decision_receipt_csv(self, receipt_summary: dict[str, Any]) -> None:
+        path = self.data_dir / "receipts" / "decision_receipts.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        row = {
+            "receipt_id": receipt_summary.get("receipt_id", ""),
+            "timestamp": receipt_summary.get("timestamp", ""),
+            "market": receipt_summary.get("market", ""),
+            "side": receipt_summary.get("side", ""),
+            "price": receipt_summary.get("price", ""),
+            "fair_probability": receipt_summary.get("fair_probability", ""),
+            "edge": receipt_summary.get("edge", ""),
+            "ev": receipt_summary.get("expected_value", ""),
+            "risk_score": receipt_summary.get("risk_score", ""),
+            "authority_status": receipt_summary.get("authority_status", ""),
+            "decision": receipt_summary.get("decision", ""),
+            "ledger_receipt_hash": receipt_summary.get("ledger_receipt_hash", ""),
         }
 
-    def _calibration_tracking(
-        self,
-        intake: MarketIntake,
-        timestamp_utc: str,
-        resolution: dict[str, Any],
-    ) -> dict[str, Any]:
-        return {
-            "status": "PENDING_RESOLUTION",
-            "prediction_timestamp_utc": timestamp_utc,
-            "market": intake.market,
-            "platform": intake.platform,
-            "side": intake.side,
-            "market_price": intake.current_market_price,
-            "fair_probability_base": intake.fair_probability_base,
-            "resolution_dates_detected": resolution["detected_dates"],
-            "outcome": None,
-            "calibration_error": None,
-            "lesson": "",
-        }
+        rows = []
+        rewrite_header = False
+        if path.exists() and path.stat().st_size > 0:
+            with path.open("r", newline="", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                rewrite_header = (reader.fieldnames or []) != DECISION_RECEIPT_FIELDS
+                for existing in reader:
+                    normalized = {field: existing.get(field, "") for field in DECISION_RECEIPT_FIELDS}
+                    overflow = existing.get(None)
+                    if overflow and not normalized["ledger_receipt_hash"]:
+                        normalized["ledger_receipt_hash"] = overflow[-1]
+                    rows.append(normalized)
 
-    def _decision_receipt(
-        self,
-        analysis_id: str,
-        timestamp_utc: str,
-        intake: MarketIntake,
-        metrics: dict[str, Any],
-        authority: dict[str, str],
-        validation_errors: list[str],
-        loss_limit: dict[str, Any],
-        receipt_hash: str | None,
-    ) -> dict[str, Any]:
-        data_gaps = list(validation_errors)
-        if not intake.evidence_sources:
-            data_gaps.append("evidence_sources")
-        if not intake.liquidity:
-            data_gaps.append("liquidity")
-        if not intake.resolution_criteria:
-            data_gaps.append("resolution_criteria")
-        return {
-            "receipt_id": analysis_id,
-            "timestamp": timestamp_utc,
-            "market": intake.market,
-            "platform": intake.platform,
-            "side": intake.side,
-            "price": intake.current_market_price,
-            "fair_probability": intake.fair_probability_base,
-            "edge": round_or_none(metrics["edge"]),
-            "expected_value": round_or_none(metrics["expected_value"]),
-            "risk_score": metrics["risk_score"],
-            "position_size": metrics["position_size"],
-            "decision": authority["final_decision"],
-            "authority_status": authority["status"],
-            "reasoning_summary": authority["reason"],
-            "risk_summary": ", ".join(metrics["key_risks"]) or "No major risk flags from available inputs.",
-            "data_gaps": data_gaps,
-            "loss_limit_status": loss_limit,
-            "ledger_receipt_hash": receipt_hash,
-        }
+        if rewrite_header:
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=DECISION_RECEIPT_FIELDS)
+                writer.writeheader()
+                writer.writerows(rows)
 
-    def _build_prompt_reports(
-        self,
-        analysis_id: str,
-        timestamp_utc: str,
-        intake: MarketIntake,
-        metrics: dict[str, Any],
-        resolution: dict[str, Any],
-        authority: dict[str, str],
-        validation_errors: list[str],
-        loss_limit: dict[str, Any],
-        source_quality: dict[str, list[str]],
-        scenario_analysis: dict[str, Any],
-        calibration_tracking: dict[str, Any],
-        receipt_summary: dict[str, Any],
-    ) -> dict[str, Any]:
-        market_parse_report = {
-            "market": intake.market,
-            "platform": intake.platform,
-            "side": intake.side,
-            "resolution": resolution,
-            "validation_errors": validation_errors,
-        }
-        evidence_ledger_report = {
-            "sources": [source.as_record() for source in intake.evidence_sources],
-            "source_quality": source_quality,
-            "evidence_for": intake.evidence_for,
-            "evidence_against": intake.evidence_against,
-            "unknown_factors": intake.unknown_factors,
-        }
-        probability_report = {
-            "fair_probability_low": intake.fair_probability_low,
-            "fair_probability_base": intake.fair_probability_base,
-            "fair_probability_high": intake.fair_probability_high,
-            "scenario_analysis": scenario_analysis,
-        }
-        risk_report = {
-            "confidence_score": metrics["confidence_score"],
-            "liquidity_score": metrics["liquidity_score"],
-            "risk_score": metrics["risk_score"],
-            "rule_ambiguity_score": metrics["rule_ambiguity_score"],
-            "correlation_risk_score": metrics["correlation_risk_score"],
-            "execution_risk_score": metrics["execution_risk_score"],
-            "hard_rule_failures": metrics.get("hard_rule_failures", []),
-            "loss_limit": loss_limit,
-        }
-        sizing_report = {
-            "kelly": metrics["kelly"],
-            "position_size": metrics["position_size"],
-            "portfolio_impact": metrics["portfolio_impact"],
-            "capital_rank": metrics["capital_rank"],
-        }
-        authority_receipt_report = {
-            "analysis_id": analysis_id,
-            "timestamp_utc": timestamp_utc,
-            "authority_status": authority["status"],
-            "authority_reason": authority["reason"],
-            "final_decision": authority["final_decision"],
-            "receipt": receipt_summary,
-        }
-        return {
-            "market_parse_report": market_parse_report,
-            "evidence_ledger_report": evidence_ledger_report,
-            "probability_report": probability_report,
-            "risk_report": risk_report,
-            "sizing_report": sizing_report,
-            "authority_receipt_report": authority_receipt_report,
-            "calibration_report": calibration_tracking,
-            "execution_lanes": [
-                {"lane": "market_intake", "report": market_parse_report},
-                {"lane": "evidence", "report": evidence_ledger_report},
-                {"lane": "probability", "report": probability_report},
-                {"lane": "risk_and_sizing", "report": {"risk": risk_report, "sizing": sizing_report}},
-                {"lane": "authority_receipt", "report": authority_receipt_report},
-            ],
-        }
+        exists = path.exists() and path.stat().st_size > 0
+        with path.open("a", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=DECISION_RECEIPT_FIELDS)
+            if not exists:
+                writer.writeheader()
+            writer.writerow(row)
 
     def _authority_control(
         self,
@@ -1264,6 +1130,9 @@ class QuantDeskAgent:
             "expected_value": result["expected_value"],
             "recommendation": result["recommendation"],
             "position_size": result["position_size"],
+            "authority_status": result["authority_status"],
+            "final_decision": result["final_decision"],
+            "calibration_tracking": result["calibration_tracking"],
             "live_trading_allowed": False,
         }
         with (self.data_dir / "dry_runs.jsonl").open("a", encoding="utf-8") as handle:
@@ -1397,6 +1266,411 @@ class QuantDeskAgent:
             failures.append("weak_or_missing_evidence")
         return failures
 
+    def _calibration_tracking(
+        self,
+        intake: MarketIntake,
+        timestamp_utc: str,
+        resolution: dict[str, Any],
+    ) -> dict[str, Any]:
+        detected_dates = resolution.get("detected_dates") or []
+        return {
+            "prediction_date": timestamp_utc,
+            "resolution_date": detected_dates[0] if detected_dates else None,
+            "forecast_probability": round_or_none(intake.fair_probability_base),
+            "market_price": round_or_none(intake.current_market_price),
+            "outcome": None,
+            "brier_score": None,
+            "log_loss": None,
+            "postmortem_required": True,
+            "status": "pending_resolution",
+        }
+
+    def _decision_receipt(
+        self,
+        analysis_id: str,
+        timestamp_utc: str,
+        intake: MarketIntake,
+        metrics: dict[str, Any],
+        authority: dict[str, str],
+        validation_errors: list[str],
+        loss_limit: dict[str, Any],
+        receipt_hash: str | None,
+    ) -> dict[str, Any]:
+        data_gaps = self._missing_data(intake, validation_errors)
+        risk_summary = "; ".join(metrics.get("key_risks", []) + loss_limit["risk_notes"]) or "no_generated_risk_notes"
+        return {
+            "receipt_id": analysis_id,
+            "timestamp": timestamp_utc,
+            "market": intake.market,
+            "platform": intake.platform,
+            "side": intake.side,
+            "price": round_or_none(intake.current_market_price),
+            "fair_probability": round_or_none(intake.fair_probability_base),
+            "edge": round_or_none(metrics.get("edge")),
+            "expected_value": round_or_none(metrics.get("expected_value")),
+            "risk_score": metrics.get("risk_score"),
+            "authority_status": authority["status"],
+            "decision": authority["final_decision"],
+            "recommendation": metrics.get("recommendation"),
+            "position_size": metrics.get("position_size"),
+            "reasoning_summary": self._build_thesis(intake, metrics, parse_resolution_criteria(intake.resolution_criteria), validation_errors, loss_limit),
+            "risk_summary": risk_summary,
+            "data_gaps": data_gaps,
+            "ledger_receipt_hash": receipt_hash,
+        }
+
+    def _adversarial_report(
+        self,
+        intake: MarketIntake,
+        metrics: dict[str, Any],
+        resolution: dict[str, Any],
+        validation_errors: list[str],
+    ) -> dict[str, Any]:
+        primary_failure_mode = self._primary_failure_mode(intake, metrics, resolution, validation_errors)
+        hidden_assumptions = [
+            "supplied fair probability is calibrated",
+            "supplied evidence is complete enough for this market",
+            "market can be entered near the stated price",
+            "settlement follows the supplied resolution criteria",
+        ]
+        if intake.existing_exposure:
+            hidden_assumptions.append("declared exposure captures the material correlated risk")
+        confidence_reduction = int(clamp(metrics["risk_score"] * 0.25 + metrics["rule_ambiguity_score"] * 0.2, 0, 50))
+        return {
+            "strongest_counterargument": primary_failure_mode,
+            "primary_failure_mode": primary_failure_mode,
+            "hidden_assumptions": hidden_assumptions,
+            "contradictory_evidence": intake.evidence_against,
+            "invalidation_criteria": metrics["view_change_triggers"],
+            "confidence_reduction": confidence_reduction,
+        }
+
+    def _uncertainty_report(
+        self,
+        intake: MarketIntake,
+        metrics: dict[str, Any],
+        resolution: dict[str, Any],
+        validation_errors: list[str],
+    ) -> dict[str, Any]:
+        if intake.fair_probability_low is None or intake.fair_probability_high is None:
+            model_uncertainty = 70
+        else:
+            model_uncertainty = int(clamp(round((intake.fair_probability_high - intake.fair_probability_low) * 100), 10, 90))
+        missing_count = len(self._missing_data(intake, validation_errors))
+        data_uncertainty = int(clamp(20 + missing_count * 8, 0, 100))
+        market_uncertainty = int(clamp((100 - metrics["liquidity_score"]) * 0.5 + metrics["execution_risk_score"] * 0.5, 0, 100))
+        resolution_uncertainty = metrics["rule_ambiguity_score"]
+        overall = int(round((model_uncertainty + data_uncertainty + market_uncertainty + resolution_uncertainty) / 4))
+        return {
+            "known_facts": [
+                f"market_price={intake.current_market_price}",
+                f"platform={intake.platform or 'UNSPECIFIED'}",
+                f"side={intake.side}",
+            ],
+            "known_unknowns": list(dict.fromkeys(intake.unknown_factors + self._missing_data(intake, validation_errors))),
+            "unknown_unknowns": [
+                "unobserved breaking information",
+                "unmodeled settlement interpretation",
+                "hidden liquidity or execution constraints",
+            ],
+            "model_uncertainty": model_uncertainty,
+            "data_uncertainty": data_uncertainty,
+            "market_uncertainty": market_uncertainty,
+            "resolution_uncertainty": resolution_uncertainty,
+            "uncertainty_score": int(clamp(overall, 0, 100)),
+        }
+
+    def _counterfactual_analysis(self, intake: MarketIntake, resolution: dict[str, Any]) -> list[dict[str, Any]]:
+        fair = intake.fair_probability_base
+        return [
+            {
+                "world": "A",
+                "name": "forecast_succeeds",
+                "probability": round_or_none(fair),
+                "impact": "selected side resolves favorably",
+                "risk": "position still may have been mis-sized if price moved or liquidity was poor",
+            },
+            {
+                "world": "B",
+                "name": "forecast_fails",
+                "probability": round_or_none(1 - fair) if fair is not None else None,
+                "impact": "selected side loses",
+                "risk": "fair probability estimate was overstated or evidence was incomplete",
+            },
+            {
+                "world": "C",
+                "name": "unexpected_event_occurs",
+                "probability": None,
+                "impact": "new information invalidates the supplied evidence ledger",
+                "risk": "model uncertainty rises and position should be re-reviewed",
+            },
+            {
+                "world": "D",
+                "name": "market_settles_unexpectedly",
+                "probability": None,
+                "impact": "resolution differs from the assumed criteria",
+                "risk": resolution.get("ambiguity_flags") or ["platform_or_oracle_interpretation_risk"],
+            },
+        ]
+
+    def _market_regime_report(self, intake: MarketIntake, metrics: dict[str, Any]) -> dict[str, Any]:
+        regimes: list[str] = []
+        notes = intake.source_notes.lower()
+        if metrics["liquidity_score"] <= 35:
+            regimes.append("LOW_LIQUIDITY")
+        if "breaking" in notes or "recent" in notes or "news shock" in notes:
+            regimes.append("NEWS_SHOCK")
+        if metrics["risk_score"] >= 75 or "manipulation" in notes:
+            regimes.append("MANIPULATION_RISK")
+        if "election" in notes or "political" in notes:
+            regimes.append("POLITICAL_CYCLE")
+        if "crisis" in notes:
+            regimes.append("CRISIS")
+        if not regimes:
+            regimes.append("NORMAL")
+        return {
+            "regime": regimes[0],
+            "all_regimes": regimes,
+            "position_size_modifier": "zero_or_reduce" if regimes[0] != "NORMAL" else "standard_caps_apply",
+            "confidence_modifier": "reduce_if_unverified" if regimes[0] != "NORMAL" else "none",
+            "execution_strategy": "research_only_no_live_execution",
+        }
+
+    def _source_reliability_report(self, intake: MarketIntake) -> dict[str, Any]:
+        scores = {"PRIMARY": 85, "SECONDARY": 65, "WEAK": 30}
+        sources = []
+        for source in intake.evidence_sources:
+            sources.append(
+                {
+                    **source.as_record(),
+                    "reliability_score": scores[source.strength],
+                    "forecasts_influenced": [intake.market],
+                    "forecast_accuracy": None,
+                    "calibration_impact": "pending_resolution",
+                    "false_positive_rate": None,
+                    "false_negative_rate": None,
+                }
+            )
+        return {
+            "sources": sources,
+            "dynamic_weighting_status": "pending_calibration_history",
+        }
+
+    def _portfolio_optimization_report(self, metrics: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "objective": "maximize_portfolio_ev_subject_to_risk_constraints",
+            "expected_portfolio_ev": round_or_none(metrics.get("edge")),
+            "expected_portfolio_volatility": None,
+            "expected_portfolio_correlation": round(metrics["correlation_risk_score"] / 100, 6),
+            "expected_drawdown": None,
+            "constraints": [
+                "drawdown_limits",
+                "correlation_limits",
+                "liquidity_constraints",
+                "exposure_limits",
+                "live_trading_disabled",
+            ],
+            "status": "single_market_estimate_not_full_portfolio_optimizer",
+        }
+
+    def _reasoning_audit(
+        self,
+        intake: MarketIntake,
+        metrics: dict[str, Any],
+        validation_errors: list[str],
+    ) -> dict[str, Any]:
+        missing = self._missing_data(intake, validation_errors)
+        return {
+            "most_important_assumption": "fair_probability_base is supported by the supplied evidence",
+            "evidence_that_would_change_view": metrics["view_change_triggers"],
+            "missing_evidence": missing,
+            "possibly_overweighted": ["source_notes"] if intake.source_notes and not intake.evidence_sources else [],
+            "possibly_underweighted": ["evidence_against"] if not intake.evidence_against else [],
+            "reasoning_quality": "review_required" if missing else "sufficient_for_dry_run_scoring",
+        }
+
+    def _governance_report(
+        self,
+        intake: MarketIntake,
+        metrics: dict[str, Any],
+        authority: dict[str, str],
+    ) -> dict[str, Any]:
+        if authority["final_decision"] == "WATCHLIST":
+            status = "WATCHLIST"
+        elif authority["status"] == "BLOCKED":
+            status = "BLOCKED"
+        else:
+            status = "REVIEW_REQUIRED"
+        evidence_passed = bool(intake.evidence_sources) and not all(source.strength == "WEAK" for source in intake.evidence_sources)
+        return {
+            "status": status,
+            "evidence_threshold_passed": evidence_passed,
+            "liquidity_threshold_passed": metrics["liquidity_score"] > 35,
+            "risk_threshold_passed": metrics["risk_score"] < 75,
+            "authority_threshold_passed": authority["status"] != "BLOCKED",
+            "calibration_threshold_passed": intake.fair_probability_base is not None,
+            "hard_rule_failures": metrics.get("hard_rule_failures", []),
+            "bypass_allowed": False,
+        }
+
+    def _self_critique_report(self, intake: MarketIntake, metrics: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "why_recommendation_might_be_wrong": [
+                self._primary_failure_mode(intake, metrics, parse_resolution_criteria(intake.resolution_criteria), []),
+                "source coverage may be incomplete",
+                "market price may move before execution",
+            ],
+            "better_forecaster_disagreement": [
+                "fair probability range is too narrow",
+                "resolution risk deserves more weight",
+                "opportunity cost is higher than estimated",
+            ],
+            "information_that_would_improve_accuracy": metrics["view_change_triggers"],
+        }
+
+    def _build_prompt_reports(
+        self,
+        analysis_id: str,
+        timestamp_utc: str,
+        intake: MarketIntake,
+        metrics: dict[str, Any],
+        resolution: dict[str, Any],
+        authority: dict[str, str],
+        validation_errors: list[str],
+        loss_limit: dict[str, Any],
+        source_quality: dict[str, list[str]],
+        scenario_analysis: dict[str, Any],
+        calibration_tracking: dict[str, Any],
+        receipt_summary: dict[str, Any],
+    ) -> dict[str, Any]:
+        missing_data = self._missing_data(intake, validation_errors)
+        market_structure_report = {
+            "market": intake.market,
+            "platform": intake.platform,
+            "side": intake.side,
+            "current_market_price": round_or_none(intake.current_market_price),
+            "bid": round_or_none(intake.bid),
+            "ask": round_or_none(intake.ask),
+            "spread": round_or_none(intake.spread),
+            "liquidity": intake.liquidity,
+            "volume": intake.volume,
+            "time_horizon": intake.time_horizon,
+            "resolution_criteria": intake.resolution_criteria,
+            "settlement_source": self._settlement_source_summary(resolution),
+            "rule_ambiguity_score": metrics["rule_ambiguity_score"],
+            "platform_risk_score": self._platform_risk_score(intake, resolution),
+            "wording_traps": resolution.get("ambiguity_flags", []),
+            "resolution_summary": self._resolution_summary(resolution),
+        }
+        intelligence_report = {
+            "evidence_for": intake.evidence_for,
+            "evidence_against": intake.evidence_against,
+            "unknown_factors": intake.unknown_factors,
+            "source_quality": source_quality,
+            "information_edge": self._information_edge_label(metrics["information_advantage_score"]),
+            "information_advantage_score": metrics["information_advantage_score"],
+            "staleness_warning": self._staleness_warning(intake),
+            "missing_data": missing_data,
+            "narrative_distortion_score": metrics["narrative_distortion_score"],
+        }
+        probability_edge_report = {
+            "fair_probability_low": round_or_none(intake.fair_probability_low),
+            "fair_probability_base": round_or_none(intake.fair_probability_base),
+            "fair_probability_high": round_or_none(intake.fair_probability_high),
+            "scenario_analysis": scenario_analysis,
+            "implied_probability": round_or_none(intake.current_market_price),
+            "edge": round_or_none(metrics["edge"]),
+            "expected_value": round_or_none(metrics["expected_value"]),
+            "expected_value_percent": round_or_none(metrics["expected_value_percent"]),
+            "edge_quality_score": metrics["edge_quality_score"],
+            "probability_rationale": self._probability_rationale(intake, metrics),
+            "primary_failure_mode": self._primary_failure_mode(intake, metrics, resolution, validation_errors),
+        }
+        risk_portfolio_report = {
+            "confidence_score": metrics["confidence_score"],
+            "liquidity_score": metrics["liquidity_score"],
+            "risk_score": metrics["risk_score"],
+            "execution_risk_score": metrics["execution_risk_score"],
+            "correlation_risk_score": metrics["correlation_risk_score"],
+            "portfolio_impact": metrics["portfolio_impact"],
+            "full_kelly": metrics["kelly"]["full_kelly"],
+            "fractional_kelly": metrics["kelly"]["fractional_kelly"],
+            "risk_capped_position_size": metrics["position_size"],
+            "risk_summary": "; ".join(metrics["key_risks"] + loss_limit["risk_notes"]) or "no_generated_risk_notes",
+            "capital_rank": metrics["capital_rank"],
+            "opportunity_cost_score": metrics["opportunity_cost_score"],
+        }
+        adversarial_report = self._adversarial_report(intake, metrics, resolution, validation_errors)
+        uncertainty_report = self._uncertainty_report(intake, metrics, resolution, validation_errors)
+        counterfactual_analysis = self._counterfactual_analysis(intake, resolution)
+        market_regime_report = self._market_regime_report(intake, metrics)
+        source_reliability_report = self._source_reliability_report(intake)
+        portfolio_optimization_report = self._portfolio_optimization_report(metrics)
+        reasoning_audit = self._reasoning_audit(intake, metrics, validation_errors)
+        governance_report = self._governance_report(intake, metrics, authority)
+        self_critique_report = self._self_critique_report(intake, metrics)
+        authority_receipt_report = {
+            "authority_status": authority["status"],
+            "governance_status": governance_report["status"],
+            "authority_reason": authority["reason"],
+            "recommendation": metrics["recommendation"],
+            "position_size": metrics["position_size"],
+            "final_decision": authority["final_decision"],
+            "hard_rule_failures": metrics.get("hard_rule_failures", []),
+            "receipt": receipt_summary,
+            "calibration_tracking": calibration_tracking,
+            "post_resolution_review": {
+                "required": True,
+                "settlement_source": self._settlement_source_summary(resolution),
+                "status": "pending_resolution",
+            },
+        }
+        execution_lanes = [
+            {"lane": 1, "name": "MARKET_STRUCTURE_REPORT", "report": market_structure_report},
+            {"lane": 2, "name": "INTELLIGENCE_REPORT", "report": intelligence_report},
+            {"lane": 3, "name": "PROBABILITY_EDGE_REPORT", "report": probability_edge_report},
+            {"lane": 4, "name": "RISK_PORTFOLIO_REPORT", "report": risk_portfolio_report},
+            {"lane": 5, "name": "AUTHORITY_RECEIPT_CALIBRATION_REPORT", "report": authority_receipt_report},
+        ]
+        return {
+            "parallel_limit": 5,
+            "execution_lane_count": len(execution_lanes),
+            "market_structure_report": market_structure_report,
+            "intelligence_report": intelligence_report,
+            "probability_edge_report": probability_edge_report,
+            "risk_portfolio_report": risk_portfolio_report,
+            "authority_receipt_report": authority_receipt_report,
+            "adversarial_report": adversarial_report,
+            "uncertainty_report": uncertainty_report,
+            "uncertainty_score": uncertainty_report["uncertainty_score"],
+            "counterfactual_analysis": counterfactual_analysis,
+            "market_regime_report": market_regime_report,
+            "source_reliability_report": source_reliability_report,
+            "portfolio_optimization_report": portfolio_optimization_report,
+            "reasoning_audit": reasoning_audit,
+            "governance_report": governance_report,
+            "self_critique_report": self_critique_report,
+            "advanced_governance_report": {
+                "adversarial_report": adversarial_report,
+                "uncertainty_report": uncertainty_report,
+                "counterfactual_analysis": counterfactual_analysis,
+                "market_regime_report": market_regime_report,
+                "source_reliability_report": source_reliability_report,
+                "portfolio_optimization_report": portfolio_optimization_report,
+                "reasoning_audit": reasoning_audit,
+                "governance_report": governance_report,
+                "self_critique_report": self_critique_report,
+            },
+            "execution_lanes": execution_lanes,
+            "prompt_contract": {
+                "system": "QUANT_DESK_V4",
+                "analysis_id": analysis_id,
+                "timestamp_utc": timestamp_utc,
+                "parallel_limit": 5,
+                "live_trading_allowed": False,
+            },
+        }
+
     def _evaluate_loss_limits(self, intake: MarketIntake) -> dict[str, Any]:
         if intake.max_daily_loss <= 0:
             return {"enforced": True, "blocked": False, "remaining_loss_budget": None, "risk_notes": []}
@@ -1442,6 +1716,8 @@ class QuantDeskAgent:
             "dry_run_results_are_tracked": dry_run_tracked,
             "human_approval_gate_exists": True,
             "loss_limits_are_enforced": True,
+            "five_execution_lanes_are_generated": True,
+            "advanced_governance_reports_are_generated": True,
             "every_action_writes_a_receipt": False,
         }
 

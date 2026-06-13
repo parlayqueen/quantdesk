@@ -5,16 +5,20 @@ PROJECT_ROOT="$(cd "$MODULE_ROOT/.." && pwd)"
 
 echo
 echo "=============================="
-echo "      QUANT DESK v1.0"
+echo "      QUANT DESK v4.0"
 echo "=============================="
 echo
 
 echo "1) Analyze Market"
 echo "2) Log Opportunity"
 echo "3) Run Tests"
-echo "4) View Receipts"
+echo "4) Verify Receipts"
 echo "5) Blocked Live-Trade Test"
-echo "6) View Dry Runs"
+echo "6) Calibration Summary"
+echo "7) Scan Markets"
+echo "8) Build Review Queue"
+echo "9) Validate Latest Analysis"
+echo "10) Audit Latest Analysis"
 echo
 
 read -p "Select Option: " choice
@@ -22,7 +26,7 @@ read -p "Select Option: " choice
 case $choice in
 
 1)
-    python "$PROJECT_ROOT/scripts/run_research.py" "$PROJECT_ROOT/examples/example_market.json"
+    python "$PROJECT_ROOT/scripts/run_research.py" "$PROJECT_ROOT/examples/example_market.json" --out "$PROJECT_ROOT/outputs/latest_research.json"
     ;;
 
 2)
@@ -34,7 +38,7 @@ case $choice in
     ;;
 
 4)
-    ls -lah "$PROJECT_ROOT/data/receipts.jsonl"
+    python "$PROJECT_ROOT/scripts/verify_receipts.py"
     ;;
 
 5)
@@ -42,7 +46,27 @@ case $choice in
     ;;
 
 6)
-    ls -lah "$PROJECT_ROOT/data/dry_runs.jsonl"
+    cd "$PROJECT_ROOT" && python - <<'PY'
+from quant_desk_module.calibration import summarize_calibration
+import json
+print(json.dumps(summarize_calibration(), indent=2, sort_keys=True))
+PY
+    ;;
+
+7)
+    python "$PROJECT_ROOT/scripts/scanner.py"
+    ;;
+
+8)
+    python "$PROJECT_ROOT/scripts/dispatch.py"
+    ;;
+
+9)
+    python "$PROJECT_ROOT/scripts/validate_analysis.py" "$PROJECT_ROOT/outputs/latest_research.json"
+    ;;
+
+10)
+    python "$PROJECT_ROOT/scripts/audit_analysis.py" "$PROJECT_ROOT/outputs/latest_research.json"
     ;;
 
 *)

@@ -1,0 +1,35 @@
+[
+  {
+    "timestamp": "2026-06-12T14:02:48.739862+00:00",
+    "market": "Bitcoin > 120k",
+    "platform": "LOCAL_DEMO",
+    "current_price": 0.42,
+    "implied_probability": 42.0,
+    "volume": 250000,
+    "liquidity": 55000,
+    "opportunity_score": 87.33,
+    "scanner_label": "REVIEW_HIGH"
+  },
+  {
+    "timestamp": "2026-06-12T14:02:48.739876+00:00",
+    "market": "Fed Rate Cut",
+    "platform": "LOCAL_DEMO",
+    "current_price": 0.61,
+    "implied_probability": 61.0,
+    "volume": 140000,
+    "liquidity": 35000,
+    "opportunity_score": 82.22,
+    "scanner_label": "REVIEW_HIGH"
+  },
+  {
+    "timestamp": "2026-06-12T14:02:48.739873+00:00",
+    "market": "ETH ETF Approval",
+    "platform": "LOCAL_DEMO",
+    "current_price": 0.37,
+    "implied_probability": 37.0,
+    "volume": 90000,
+    "liquidity": 21000,
+    "opportunity_score": 78.54,
+    "scanner_label": "REVIEW_HIGH"
+  }
+]

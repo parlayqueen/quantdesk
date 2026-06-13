@@ -10,7 +10,8 @@ import math
 from pathlib import Path
 from typing import Any
 
-from .research_agent import DEFAULT_DATA_DIR, ReceiptLedger, canonical_json, parse_probability, utc_now
+from .reliability import update_source_reliability
+from .research_agent import DEFAULT_DATA_DIR, ReceiptLedger, parse_probability, utc_now
 
 
 CALIBRATION_FIELDS = [
@@ -102,16 +103,18 @@ def grade_analysis_outcome(
 
     append_csv(data_path / "outcomes" / "resolved_markets.csv", OUTCOME_FIELDS, row)
     append_csv(data_path / "calibration" / "calibration.csv", CALIBRATION_FIELDS, calibration_row)
+    reliability_update = update_source_reliability(analysis, outcome, data_path)
     receipt = ReceiptLedger(data_path / "receipts.jsonl").write_receipt(
         action="outcome_logged",
         status="logged",
         input_payload={"analysis_id": row["analysis_id"], "outcome": outcome, "lesson": lesson},
-        output_payload={"outcome": row, "calibration": calibration_row},
+        output_payload={"outcome": row, "calibration": calibration_row, "source_reliability": reliability_update},
     )
     return {
         "ok": True,
         "outcome": row,
         "calibration": calibration_row,
+        "source_reliability": reliability_update,
         "action_receipt_hash": receipt["receipt_hash"],
     }
 

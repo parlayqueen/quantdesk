@@ -10,16 +10,28 @@ The active institutional prompt is:
 
 `quant_desk_module/prompts/quant_desk_institutional_agent.md`
 
+The v4 build contract is:
+
+`prompts/quant_desk_v4.md`
+
+The v4 prompt bundle is implemented as five execution lanes:
+
+1. `market_structure_report`
+2. `intelligence_report`
+3. `probability_edge_report`
+4. `risk_portfolio_report`
+5. `authority_receipt_report`
+
 Run the dry-run research scorer with:
 
 ```sh
-python scripts/run_research.py examples/example_market.json --out outputs/latest_research.json
+PYTHONPATH=. python scripts/run_research.py examples/example_market.json --out outputs/latest_research.json
 ```
 
 Run tests:
 
 ```sh
-python -m unittest discover -s tests
+PYTHONPATH=. python tests/test_research_agent.py
 ```
 
 The scorer writes `data/evidence_sources.jsonl`, `data/dry_runs.jsonl`, and `data/receipts.jsonl`. A blocked live-trade request can be receipted with:
@@ -27,3 +39,40 @@ The scorer writes `data/evidence_sources.jsonl`, `data/dry_runs.jsonl`, and `dat
 ```sh
 python scripts/run_research.py examples/example_market.json --request-live-trade
 ```
+
+Verify the receipt hash chain:
+
+```sh
+python scripts/verify_receipts.py
+```
+
+Validate an analysis artifact:
+
+```sh
+python scripts/validate_analysis.py outputs/latest_research.json
+```
+
+Audit an analysis against the receipt ledger:
+
+```sh
+python scripts/audit_analysis.py outputs/latest_research.json
+```
+
+The audit validates the analysis structure, verifies the receipt hash chain, confirms every listed action receipt is present in the ledger, and checks `data/receipts/decision_receipts.csv` links the analysis to its `research_score` receipt.
+
+Build a review-only queue from local scanner output:
+
+```sh
+python scripts/scanner.py
+python scripts/dispatch.py
+```
+
+Log a resolved dry-run outcome and update calibration metrics:
+
+```sh
+python scripts/calibration.py outputs/latest_research.json --outcome 1 --lesson "Resolution matched the base case."
+```
+
+Outcome grading also updates `data/reliability/source_reliability.csv` for the evidence sources that influenced the forecast.
+
+Scanner and queue outputs are review-only. They do not authorize execution.

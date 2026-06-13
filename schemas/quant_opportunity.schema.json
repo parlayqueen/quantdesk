@@ -18,6 +18,17 @@
     "position_size",
     "authority_status",
     "final_decision",
+    "parallel_limit",
+    "execution_lane_count",
+    "execution_lanes",
+    "market_structure_report",
+    "intelligence_report",
+    "probability_edge_report",
+    "risk_portfolio_report",
+    "authority_receipt_report",
+    "governance_report",
+    "calibration_tracking",
+    "receipt",
     "live_trading_allowed",
     "action_receipt_hash"
   ],
@@ -36,6 +47,7 @@
     "spread": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
     "mid_price": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
     "liquidity": { "type": "string" },
+    "volume": { "type": "string" },
     "time_horizon": { "type": "string" },
     "resolution_criteria": { "type": "string" },
     "resolution": { "type": "object" },
@@ -59,11 +71,24 @@
     "correlation_risk_score": { "type": "integer", "minimum": 0, "maximum": 100 },
     "execution_risk_score": { "type": "integer", "minimum": 0, "maximum": 100 },
     "spread_cost_score": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+    "narrative_distortion_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "opportunity_cost_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "capital_rank": {
+      "type": "string",
+      "enum": ["A", "B", "C", "D", "NO_RANK"]
+    },
+    "portfolio_impact": { "type": "object" },
+    "hard_rule_failures": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "kelly": {
       "type": "object",
-      "required": ["raw_fraction", "cap_fraction", "capped_fraction"],
+      "required": ["raw_fraction", "full_kelly", "fractional_kelly", "cap_fraction", "capped_fraction"],
       "properties": {
         "raw_fraction": { "type": "number" },
+        "full_kelly": { "type": "number" },
+        "fractional_kelly": { "type": "number" },
         "cap_fraction": { "type": "number" },
         "capped_fraction": { "type": "number" }
       }
@@ -138,6 +163,44 @@
       "items": { "type": "string" }
     },
     "human_approval": { "type": "object" },
+    "receipt": { "type": "object" },
+    "calibration_tracking": { "type": "object" },
+    "parallel_limit": { "const": 5 },
+    "execution_lane_count": { "const": 5 },
+    "market_structure_report": { "type": "object" },
+    "intelligence_report": { "type": "object" },
+    "probability_edge_report": { "type": "object" },
+    "risk_portfolio_report": { "type": "object" },
+    "authority_receipt_report": { "type": "object" },
+    "adversarial_report": { "type": "object" },
+    "uncertainty_report": { "type": "object" },
+    "uncertainty_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "counterfactual_analysis": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "market_regime_report": { "type": "object" },
+    "source_reliability_report": { "type": "object" },
+    "portfolio_optimization_report": { "type": "object" },
+    "reasoning_audit": { "type": "object" },
+    "governance_report": { "type": "object" },
+    "self_critique_report": { "type": "object" },
+    "advanced_governance_report": { "type": "object" },
+    "prompt_contract": { "type": "object" },
+    "execution_lanes": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["lane", "name", "report"],
+        "properties": {
+          "lane": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "name": { "type": "string" },
+          "report": { "type": "object" }
+        }
+      }
+    },
     "readiness_gates": { "type": "object" },
     "action_receipts": {
       "type": "array",
