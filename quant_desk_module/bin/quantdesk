@@ -19,6 +19,8 @@ echo "7) Scan Markets"
 echo "8) Build Review Queue"
 echo "9) Validate Latest Analysis"
 echo "10) Audit Latest Analysis"
+echo "11) Pull Direct Content Search"
+echo "12) Start Direct Content API"
 echo
 
 read -p "Select Option: " choice
@@ -54,7 +56,7 @@ PY
     ;;
 
 7)
-    python "$PROJECT_ROOT/scripts/scanner.py"
+    python "$PROJECT_ROOT/scripts/scan_polymarket.py"
     ;;
 
 8)
@@ -67,6 +69,15 @@ PY
 
 10)
     python "$PROJECT_ROOT/scripts/audit_analysis.py" "$PROJECT_ROOT/outputs/latest_research.json"
+    ;;
+
+11)
+    read -p "Search query: " query
+    python "$PROJECT_ROOT/scripts/pull_content.py" search "$query" --limit 5
+    ;;
+
+12)
+    python "$PROJECT_ROOT/scripts/content_api_server.py" --host 127.0.0.1 --port 8793
     ;;
 
 *)

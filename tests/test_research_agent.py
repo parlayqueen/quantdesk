@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from quant_desk_module.audit import audit_analysis
-from quant_desk_module.calibration import grade_analysis_outcome, summarize_calibration
+from quant_desk_module.calibration import CALIBRATION_FIELDS, grade_analysis_outcome, summarize_calibration
 from quant_desk_module.queue import build_review_queue
 from quant_desk_module.receipts import verify_receipt_chain
 from quant_desk_module.validator import validate_analysis
@@ -195,12 +195,38 @@ class QuantDeskResearchAgentTests(unittest.TestCase):
             self.assertTrue(result["ok"])
             self.assertEqual(result["outcome"]["outcome"], 1)
             self.assertAlmostEqual(result["calibration"]["brier_score"], 0.2025)
+            self.assertAlmostEqual(result["calibration"]["market_baseline_brier_score"], 0.3364)
+            self.assertAlmostEqual(result["calibration"]["brier_skill_vs_market"], 0.398038)
+            self.assertEqual(result["calibration"]["probability_bucket"], "0.50-0.60")
             self.assertEqual(result["source_reliability"]["updated_count"], 1)
-            self.assertEqual(summarize_calibration(data_dir / "calibration" / "calibration.csv")["count"], 1)
+            calibration_summary = summarize_calibration(data_dir / "calibration" / "calibration.csv")
+            self.assertEqual(calibration_summary["count"], 1)
+            self.assertAlmostEqual(calibration_summary["average_brier_skill_vs_market"], 0.398038)
+            self.assertEqual(calibration_summary["bucket_summary"][0]["probability_bucket"], "0.50-0.60")
+            self.assertAlmostEqual(calibration_summary["bucket_summary"][0]["observed_rate"], 1.0)
             reliability_csv = (data_dir / "reliability" / "source_reliability.csv").read_text(encoding="utf-8")
             self.assertIn("Official schedule", reliability_csv)
             self.assertIn("100.0", reliability_csv)
             self.assertTrue(verify_receipt_chain(data_dir / "receipts.jsonl")["ok"])
+
+    def test_calibration_csv_header_is_repaired_for_new_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            calibration_path = data_dir / "calibration" / "calibration.csv"
+            calibration_path.parent.mkdir(parents=True, exist_ok=True)
+            calibration_path.write_text(
+                "market,predicted_probability,outcome,brier_score,log_loss,calibration_error\n",
+                encoding="utf-8",
+            )
+
+            analysis = QuantDeskAgent(data_dir=data_dir).analyze(self.sample_payload())
+            grade_analysis_outcome(analysis, outcome=1, data_dir=data_dir)
+
+            header = calibration_path.read_text(encoding="utf-8").splitlines()[0].split(",")
+            self.assertEqual(header, CALIBRATION_FIELDS)
+            summary = summarize_calibration(calibration_path)
+            self.assertEqual(summary["count"], 1)
+            self.assertIn("average_market_baseline_brier_score", summary)
 
     def test_review_queue_is_review_only_and_receipted(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -222,6 +248,10 @@ class QuantDeskResearchAgentTests(unittest.TestCase):
             self.assertEqual(result["queued_count"], 1)
             queue_text = queue_path.read_text(encoding="utf-8")
             self.assertIn("REVIEW_ONLY", queue_text)
+            self.assertIn("market_quality_score", queue_text)
+            self.assertIn("cluster_penalty", queue_text)
+            self.assertIn("spread_score", queue_text)
+            self.assertIn("accepting_orders", queue_text)
             self.assertTrue(verify_receipt_chain(data_dir / "receipts.jsonl")["ok"])
 
     def test_analysis_validator_flags_execution_drift(self):

@@ -13,6 +13,7 @@ __pycache__/
 outputs/
 receipts/
 data/*.jsonl
+data/content_pulls/
 data/opportunities.csv
 data/opportunities/*.csv
 

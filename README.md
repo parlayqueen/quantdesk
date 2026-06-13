@@ -63,9 +63,21 @@ The audit validates the analysis structure, verifies the receipt hash chain, con
 Build a review-only queue from local scanner output:
 
 ```sh
-python scripts/scanner.py
+python scripts/scan_polymarket.py
 python scripts/dispatch.py
 ```
+
+The Polymarket scanner ranks markets for human research using live Gamma market data: CLOB volume/liquidity, open interest, bid/ask spread, order acceptance, resolution quality, price tradability, short-term price moves, event-risk penalties, and cluster diversification so repeated variants from the same event family do not dominate the high-priority queue.
+
+Pull direct research content into receipt-backed local artifacts:
+
+```sh
+python scripts/pull_content.py search "World Cup" --limit 5
+python scripts/pull_content.py market-slug will-spain-win-the-2026-fifa-world-cup-963 --order-book --max-books 1
+python scripts/content_api_server.py --host 127.0.0.1 --port 8793
+```
+
+The direct content API is read-only. It writes pulled payloads to `data/content_pulls/`, appends `data/content_pulls/content_pulls.jsonl`, and receipts every pull as `content_pull`.
 
 Log a resolved dry-run outcome and update calibration metrics:
 
@@ -73,6 +85,6 @@ Log a resolved dry-run outcome and update calibration metrics:
 python scripts/calibration.py outputs/latest_research.json --outcome 1 --lesson "Resolution matched the base case."
 ```
 
-Outcome grading also updates `data/reliability/source_reliability.csv` for the evidence sources that influenced the forecast.
+Outcome grading also updates `data/reliability/source_reliability.csv` for the evidence sources that influenced the forecast. Calibration rows now include probability buckets, market-price baseline Brier score, and Brier skill versus the market-implied probability so dry-run results can be judged against the venue price instead of raw forecast error alone.
 
 Scanner and queue outputs are review-only. They do not authorize execution.
